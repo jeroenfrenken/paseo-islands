@@ -1,0 +1,9 @@
+{
+  "id": "floating-islands",
+  "name": "Paseo Floating Islands",
+  "description": "A floating New workspace dialog on Cmd+N and an island-style window layout",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.4"
+  }
+}

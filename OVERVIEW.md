@@ -1,0 +1,19 @@
+Paseo Floating Islands opens New workspace as a floating dialog over the screen you are on, instead of navigating away. It also gives desktop windows an island-style layout, with the sidebar, the workspace and the files panel as rounded, lifted panels.
+
+## New workspace dialog
+
+Press Cmd+N (Ctrl+N on Windows and Linux), click the + at the top of the sidebar or a project's **New workspace** row, or run it from the Command Center. A compact composer floats over the current screen, in the same spot as the Command Center. The header has the project, the base branch (with an optional new branch name) and the host; the footer has the model, its thinking level, a Worktree or Local toggle, and **Create**. The model picker works like Paseo's own: search on top, providers on the left, their models on the right with older models folded away; agent profiles are not available to plugins. Cmd+P (Ctrl+P) opens the project list while the dialog is open. Add images or files with the paperclip, by pasting a screenshot, or by dropping files on the window; they go to the first agent, files up to 10 MB each. Enter creates the workspace with its first agent and opens it; Shift+Enter starts a new line. Escape closes an open menu first and then the dialog, as do the close button and a click outside. An unsent prompt is kept until you create a workspace. **New workspace in this project** in a workspace's Command Center preselects that project. Branches are read with git in the project folder on the host.
+
+The plugin takes over Paseo's own New workspace entry points: the sidebar +, the project rows, and any other route to the New workspace page open the dialog instead. It also switches off Paseo's built-in Cmd+N binding in Settings > Shortcuts so that Cmd+N reaches the dialog directly. That takes effect the next time Paseo starts; until then Cmd+N briefly shows the page and then switches to the dialog. Turn this off under **Replace Paseo's New workspace** in the plugin's settings, and Paseo's Cmd+N comes back at the next start.
+
+## Island layout
+
+In the desktop app and in browsers, the sidebar, the workspace and the files panel float as separate rounded panels with a small gap and soft shadow. Inside a workspace the top row is a set of small islands: the open workspace's title with its project icon (instead of the project name) and its ⋯ menu, buttons for the three workspaces you used last with Paseo's status marks, ready ones (green dot) first, then the ones still working, then the finished ones you already saw (click one to switch to it), and Paseo's header buttons on the right. Under it every pane of a split is its own island. Turn this off with Floating header and panes. Settings gets the same look: its menu and the page beside it are two islands. Turn it off or choose snug, comfortable or airy spacing under Settings > Plugins > Paseo Floating Islands. This preference is stored on each device. Phone layouts are not changed. In the macOS desktop app the sidebar sits closer to the window corner and the window buttons move down slightly, so they sit inside the sidebar island.
+
+The layout is a stylesheet keyed to Paseo's desktop window structure. A future Paseo release that changes that structure can stop it from applying; the rest of the app is unaffected.
+
+## Themes
+
+Two matching themes, Floating Islands · Night (dark) and Floating Islands · Day (light), appear under Settings > Appearance. They are calm, near-neutral palettes, and with the island layout on they get a deeper color between the islands, so the panels stand out.
+
+Requires Paseo 0.21.4 or later. The plugin's server part lists git branches and saves files you attach (not images) to a folder in the host's temporary directory, so the agent can open them. It sends nothing anywhere except the workspace and agent it creates on your host.
