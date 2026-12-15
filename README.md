@@ -1,3 +1,5 @@
+<img src="assets/icon.png" width="96" alt="">
+
 # Paseo Floating Islands
 
 A plugin for [Paseo](https://paseo.sh) that turns the window into calm, floating islands. The sidebar, every pane of a split and the files panel each float as their own rounded panel. On top, the workspace title, quick switch buttons for your last workspaces and the header buttons sit as small islands. Cmd+N opens New workspace as a floating dialog.
@@ -74,3 +76,7 @@ paseo plugin reload floating-islands
 ```
 
 The layout is a stylesheet keyed to Paseo's window structure. A Paseo release that changes that structure can stop parts of it from applying; the rest of the app keeps working.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
