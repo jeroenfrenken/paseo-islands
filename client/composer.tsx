@@ -19,6 +19,7 @@ import { branchesRpc } from "../shared/git";
 import { attachmentsSupported, chooseFiles, type DraftAttachment, formatSize, listenForFiles } from "./attachments";
 import { getClient, getDraft, getDraftAttachments, setDraft, setDraftAttachments, setEscapeHandler } from "./store";
 import { ModelPicker } from "./model-picker";
+import { openWorkspace } from "./switcher";
 import { activeWorkspaceIdFromRoute } from "./web";
 
 type Theme = PluginHostProps["theme"];
@@ -115,12 +116,32 @@ function uuid(): string {
   });
 }
 
+const LAST_PROJECT_KEY = "@paseo-floating-islands:last-project";
+function readLastProject(hostId: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(storage()?.getItem(LAST_PROJECT_KEY) ?? "{}");
+    const id = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>)[hostId] : null;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
+  }
+}
+function rememberLastProject(hostId: string, projectId: string) {
+  try {
+    const parsed: unknown = JSON.parse(storage()?.getItem(LAST_PROJECT_KEY) ?? "{}");
+    const all = parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+    storage()?.setItem(LAST_PROJECT_KEY, JSON.stringify({ ...all, [hostId]: projectId }));
+  } catch {}
+}
+
+/** The project of the last workspace made here, then the workspace on screen, then the most recent. */
 function useDefaultProjectId(hostId: string): string | null {
   const [onScreen] = useState(activeWorkspaceIdFromRoute);
+  const [lastCreated] = useState(() => readLastProject(hostId));
   const recent = useWorkspaces({ hosts: [hostId], orderBy: ["lastPromptAt", "desc"] });
   const current = useWorkspace(onScreen ?? "", (w) => w.projectId);
   const latest = useWorkspace(recent[0] ?? "", (w) => w.projectId);
-  return current ?? latest ?? null;
+  return lastCreated ?? current ?? latest ?? null;
 }
 
 const shortBranch = (ref: string) => ref.replace(/^origin\//, "");
@@ -283,7 +304,36 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
             return { type: "uploaded_file" as const, id: saved.id, fileName: a.name, mimeType: a.mimeType, size: saved.size, path: saved.path };
           }),
       );
-      await paseo.projects.ref(selectedRef).createWorkspace({
+      // Open the workspace as soon as the daemon has it, like Paseo's own screen, instead of
+      // waiting until the worktree is set up, the agent runs and its first prompt has started.
+      let opened = false;
+      const openEarly = (workspaceId: string | null | undefined) => {
+        if (opened || !workspaceId) return;
+        opened = true;
+        finish();
+        openWorkspace(host.id, workspaceId);
+      };
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        Object.assign(LAST, {
+          provider: providerOption.id,
+          model: modelOption?.id ?? null,
+          thinking: thinkingOption?.id ?? null,
+          worktree,
+        });
+        if (modeOption) rememberMode(providerOption.id, modeOption.id);
+        rememberLastProject(host.id, selectedRef.id);
+        setDraft("");
+        setDraftAttachments([]);
+        onCreated();
+      };
+      const created = await paseo.projects.ref(selectedRef).createWorkspace({
+        onEvent: (snapshot) => {
+          if (snapshot.phase === "failed") return;
+          openEarly(snapshot.workspaceId ?? snapshot.workspace?.id);
+        },
         ...(useWorktree
           ? {
               source: {
@@ -309,23 +359,17 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           },
         },
       });
-      Object.assign(LAST, {
-        provider: providerOption.id,
-        model: modelOption?.id ?? null,
-        thinking: thinkingOption?.id ?? null,
-        worktree,
-      });
-      if (modeOption) rememberMode(providerOption.id, modeOption.id);
-      setDraft("");
-      setDraftAttachments([]);
-      onCreated();
+      if (!opened) {
+        finish();
+        openWorkspace(host.id, created.id);
+      }
       void focusAgent(agentId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the workspace");
     } finally {
       setSubmitting(false);
     }
-  }, [attachments, saveAttachment, baseBranch, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree]);
+  }, [attachments, saveAttachment, baseBranch, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree, host.id]);
 
   // Enter creates, Shift+Enter is a newline. Escape is the dialog's onRequestClose (see store).
   const onKeyPress = (e: { nativeEvent: { key: string; shiftKey?: boolean; isComposing?: boolean }; preventDefault?: () => void }) => {
@@ -406,10 +450,10 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
             <Icon name="Paperclip" size={14} color={c.foregroundMuted} />
           </Trigger>
         ) : null}
-        <Trigger theme={theme} onLayout={anchor("model")} onPress={() => toggle("model")} active={menu === "model"} label="Model">
-          {providerOption ? <ProviderIcon provider={providerOption.id} size={14} color={c.foreground} /> : null}
+        <Trigger theme={theme} onLayout={anchor("model")} onPress={() => toggle("model")} active={menu === "model"} label="Model" shrink>
+          {providerOption ? <View style={s.fixed}><ProviderIcon provider={providerOption.id} size={14} color={c.foreground} /></View> : null}
           <Text style={s.body} numberOfLines={1}>{modelLabel}</Text>
-          <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
+          <View style={s.fixed}><Icon name="ChevronDown" size={13} color={c.foregroundMuted} /></View>
         </Trigger>
         {/* Thinking is its own control, like next to Paseo's model picker. */}
         {thinkingOption ? (
@@ -576,9 +620,11 @@ async function focusAgent(agentId: string) {
 
 // ---------- building blocks ----------
 
-function Trigger({ theme, children, onPress, onLayout, active, disabled, label }: {
+function Trigger({ theme, children, onPress, onLayout, active, disabled, label, shrink }: {
   theme: Theme; children: ReactNode; onPress(): void; onLayout?(e: LayoutChangeEvent): void;
   active?: boolean; disabled?: boolean; label?: string;
+  /** Gives way first when the row is too narrow (long model names); the label truncates. */
+  shrink?: boolean;
 }) {
   return (
     <Pressable
@@ -595,6 +641,8 @@ function Trigger({ theme, children, onPress, onLayout, active, disabled, label }
         paddingHorizontal: 8,
         borderRadius: 8,
         maxWidth: 260,
+        flexShrink: shrink ? 1 : 0,
+        minWidth: shrink ? 0 : undefined,
         backgroundColor: active || state.hovered || state.pressed ? theme.colors.surface2 : "transparent",
         opacity: disabled ? 0.6 : 1,
       })}
@@ -742,6 +790,7 @@ function useStyles(theme: Theme, compact: boolean) {
       footer: { flexDirection: "row" as const, alignItems: "center" as const, gap: 4, paddingHorizontal: 12, paddingBottom: 12, paddingTop: 4 },
       strong: { color: c.foreground, fontSize: base, fontWeight: "500" as const, flexShrink: 1 },
       body: { color: c.foreground, fontSize: base - 1, flexShrink: 1 },
+      fixed: { flexShrink: 0 },
       muted: { color: c.foregroundMuted, fontSize: base - 1, flexShrink: 1 },
       mutedSmall: { color: c.foregroundMuted, fontSize: sm, flexShrink: 1 },
       create: {
@@ -752,6 +801,7 @@ function useStyles(theme: Theme, compact: boolean) {
         paddingHorizontal: 14,
         borderRadius: 8,
         backgroundColor: c.foreground,
+        flexShrink: 0,
       },
       createText: { color: c.surface0, fontWeight: "600" as const, fontSize: base - 1 },
       menuInput: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: sm + 1 },

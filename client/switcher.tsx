@@ -57,7 +57,7 @@ function readRecent(): string[] {
 }
 
 /** Opens a workspace: through its sidebar row when it is on screen, else through the route. */
-function openWorkspace(serverId: string, workspaceId: string) {
+export function openWorkspace(serverId: string, workspaceId: string) {
   const row = document?.querySelectorAll(`[data-testid="sidebar-workspace-row-${serverId}:${workspaceId}"]`)[0];
   if (row) {
     row.click();
