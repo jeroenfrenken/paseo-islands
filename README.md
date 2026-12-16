@@ -77,6 +77,10 @@ paseo plugin reload floating-islands
 
 The layout is a stylesheet keyed to Paseo's window structure. A Paseo release that changes that structure can stop parts of it from applying; the rest of the app keeps working.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

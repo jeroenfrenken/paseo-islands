@@ -1,7 +1,7 @@
 {
   "name": "floating-islands",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
@@ -15,7 +15,8 @@
     "shared/",
     "assets/",
     "screenshots/",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"
