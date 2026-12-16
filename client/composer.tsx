@@ -12,7 +12,7 @@ import {
 } from "@getpaseo/plugin/client";
 import { Icon, ProjectIcon, ProviderIcon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Image, type LayoutChangeEvent, Pressable, type PressableStateCallbackType, Text, View } from "react-native";
 import { MAX_ATTACHMENT_BYTES, saveAttachmentRpc } from "../shared/attachments";
 import { branchesRpc } from "../shared/git";
@@ -288,6 +288,25 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
 
   // --- create ---
   const ready = !!selectedRef && !!project && !!providerOption && prompt.trim().length > 0 && !submitting;
+  // Open the new workspace as soon as the app knows it, like Paseo's own screen does, instead of
+  // waiting until the worktree is set up, the agent runs and its first prompt has started.
+  const [pendingWorkspace, setPendingWorkspace] = useState<string | null>(null);
+  const finishRef = useRef<(() => void) | null>(null);
+  const openedRef = useRef(false);
+  const openPending = useCallback(
+    (workspaceId: string) => {
+      if (openedRef.current) return;
+      openedRef.current = true;
+      finishRef.current?.();
+      openWorkspace(host.id, workspaceId);
+    },
+    [host.id],
+  );
+  const pendingKnown = useWorkspace(pendingWorkspace ?? "", (w) => w.id);
+  useEffect(() => {
+    if (pendingWorkspace && pendingKnown) openPending(pendingWorkspace);
+  }, [pendingKnown, pendingWorkspace, openPending]);
+
   const submit = useCallback(async () => {
     if (!ready || !selectedRef || !project || !providerOption) return;
     setSubmitting(true);
@@ -304,15 +323,6 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
             return { type: "uploaded_file" as const, id: saved.id, fileName: a.name, mimeType: a.mimeType, size: saved.size, path: saved.path };
           }),
       );
-      // Open the workspace as soon as the daemon has it, like Paseo's own screen, instead of
-      // waiting until the worktree is set up, the agent runs and its first prompt has started.
-      let opened = false;
-      const openEarly = (workspaceId: string | null | undefined) => {
-        if (opened || !workspaceId) return;
-        opened = true;
-        finish();
-        openWorkspace(host.id, workspaceId);
-      };
       let finished = false;
       const finish = () => {
         if (finished) return;
@@ -329,10 +339,14 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
         setDraftAttachments([]);
         onCreated();
       };
+      finishRef.current = finish;
       const created = await paseo.projects.ref(selectedRef).createWorkspace({
         onEvent: (snapshot) => {
-          if (snapshot.phase === "failed") return;
-          openEarly(snapshot.workspaceId ?? snapshot.workspace?.id);
+          // "accepted" carries an id the app does not know yet; opening it then shows
+          // "Workspace unavailable". From workspace_ready on, the effect below waits for the app.
+          if (snapshot.phase === "accepted" || snapshot.phase === "failed") return;
+          const id = snapshot.workspaceId ?? snapshot.workspace?.id;
+          if (id) setPendingWorkspace(id);
         },
         ...(useWorktree
           ? {
@@ -359,17 +373,16 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           },
         },
       });
-      if (!opened) {
-        finish();
-        openWorkspace(host.id, created.id);
-      }
+      setPendingWorkspace(created.id);
+      // Should the app's workspace list lag behind, open it anyway after a short wait.
+      setTimeout(() => openPending(created.id), 4000);
       void focusAgent(agentId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create the workspace");
-    } finally {
+      // Stays "submitting" on success until the dialog closes on the new workspace.
       setSubmitting(false);
     }
-  }, [attachments, saveAttachment, baseBranch, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree, host.id]);
+  }, [attachments, saveAttachment, baseBranch, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree, host.id, openPending]);
 
   // Enter creates, Shift+Enter is a newline. Escape is the dialog's onRequestClose (see store).
   const onKeyPress = (e: { nativeEvent: { key: string; shiftKey?: boolean; isComposing?: boolean }; preventDefault?: () => void }) => {
