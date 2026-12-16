@@ -153,6 +153,9 @@ ${row} [data-fi-explorer] {
   margin-left: ${gap}px !important;
   ${island}
 }
+/* The files panel is nearly the sea's tone, so the 1px outline read as a stray line along it;
+   the soft lift alone sets it apart. */
+${row} [data-fi-explorer][data-fi-explorer] { box-shadow: 0 6px 20px rgba(0,0,0,.07) !important; }
 /* Settings renders in the shell's content area: drop that island, its own panes become islands. */
 ${row} > :last-child:not([data-testid="leading-region-slot"]) > :first-child:has([data-testid="settings-sidebar"]),
 ${row}:not(:has(> [data-fi-sidebar])) > :last-child:not([data-testid="leading-region-slot"]) > :first-child:has([data-testid="settings-sidebar"]) {

@@ -9,8 +9,11 @@ All notable changes to Paseo Floating Islands. Versions follow [Semantic Version
 - The Cmd+N dialog opens the new workspace as soon as the daemon has created it, like Paseo's own New workspace screen, instead of waiting until the worktree is set up, the agent runs and its first prompt has started.
 - The dialog preselects the project you last created a workspace in, then the project on screen, then the most recent one. Opening it from a project (its New workspace row or the Command Center) still preselects that project.
 
+- Turning off **Replace Paseo's New workspace** in the plugin settings now takes effect right away: Cmd+N, the sidebar + and the Command Center open Paseo's own full-screen New workspace page, without restarting Paseo.
+
 ### Fixed
 
+- The files panel no longer shows a thin line along its edge: its 1px outline is gone, the soft shadow stays.
 - A long model name pushed the Create button out of the dialog. The model name now truncates and the other controls keep their size.
 
 ## 0.1.2 (2026-12-16)

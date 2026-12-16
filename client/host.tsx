@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, View } from "react-native";
 import { islandSettings } from "../shared/settings";
 import { NewWorkspaceComposer } from "./composer";
-import { closeNewWorkspace, registerHost, requestCloseNewWorkspace, useModalState } from "./store";
+import { closeNewWorkspace, registerHost, requestCloseNewWorkspace, setTakeOver, useModalState } from "./store";
 import { installTakeover, restoreBuiltinShortcut } from "./takeover";
 import { WorkspaceSwitcher } from "./switcher";
 import { islandSeaFor } from "./themes";
@@ -104,6 +104,7 @@ function IslandsSync({ theme }: PluginSidebarItemProps) {
   const takeOver = values?.takeOver ?? true;
   useEffect(() => {
     if (!ready) return;
+    setTakeOver(takeOver);
     if (takeOver) return installTakeover();
     restoreBuiltinShortcut();
   }, [ready, takeOver]);

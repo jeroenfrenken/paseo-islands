@@ -43,7 +43,7 @@ export function IslandSettingsScreen({ theme }: PluginSurfaceProps) {
         <SettingsCard>
           <SettingsSwitch
             label="Replace Paseo's New workspace"
-            hint="Cmd+N, the + in the sidebar and a project's New workspace row open this dialog instead of the New workspace page. Paseo's own Cmd+N is switched off in Settings → Shortcuts; after turning this off it comes back the next time Paseo starts."
+            hint="Cmd+N, the + in the sidebar and a project's New workspace row open this dialog instead of the New workspace page. Turn it off to use Paseo's own full-screen New workspace page everywhere again."
             value={values.takeOver}
             onValueChange={(takeOver) => void settings.save({ ...values, takeOver }, revision)}
           />

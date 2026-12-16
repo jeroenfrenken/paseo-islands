@@ -32,8 +32,28 @@ export function getClient(): PluginClientContext | null {
   return client;
 }
 
+// This plugin typechecks without the DOM library. Declare only what this module uses.
+declare const history: { pushState(state: unknown, title: string, url: string): void } | undefined;
+declare const dispatchEvent: ((event: unknown) => boolean) | undefined;
+declare const PopStateEvent: (new (type: string, init: { state: unknown }) => unknown) | undefined;
+
+/** "Replace Paseo's New workspace" in the plugin settings; off means Paseo's own page everywhere. */
+let takeOver = true;
+export function setTakeOver(value: boolean) {
+  takeOver = value;
+}
+
+/** Paseo's own New workspace page, as its router reaches it on web and desktop. */
+function openPaseoNewWorkspacePage(projectId: string | null): boolean {
+  if (typeof history === "undefined" || typeof dispatchEvent === "undefined" || typeof PopStateEvent === "undefined") return false;
+  history.pushState(null, "", projectId ? `/new?projectId=${encodeURIComponent(projectId)}` : "/new");
+  dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  return true;
+}
+
 /** Opens the floating dialog, or the full-screen form when no host is mounted to draw it. */
 export function openNewWorkspace(projectId: string | null = null, projectName: string | null = null) {
+  if (!takeOver && openPaseoNewWorkspacePage(projectId)) return;
   if (hostList.length > 0) {
     set({ open: true, projectId, projectName, session: state.session + 1 });
     return;
