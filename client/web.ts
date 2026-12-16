@@ -322,6 +322,8 @@ ${row} [data-fi-header-right]::before {
   pointer-events: none;
   ${chip.replace(/ !important/g, "")}
 }
+/* No buttons (the files panel is open on macOS): no island, not even its 1px ring as a sliver. */
+${row} [data-fi-header-right]:not(:has([data-fi-actions-start]))::before { display: none; }
 ${row} [data-fi-header-right] > * { margin-right: 0 !important; }
 /* Room inside the buttons island on both ends, also when it holds a single button. */
 ${row} [data-fi-header-right]:has([data-fi-actions-start]) { padding-right: 6px !important; }
@@ -436,8 +438,12 @@ const sameRect = (a: Rect, b: Rect) =>
  * sidebar and the detail pane. Both become islands on the sea, like the workspace.
  */
 function tagSettings(tags: Map<DomElement, string>) {
-  const side = document?.querySelector('[data-testid="settings-sidebar"]');
-  if (!side || side.getBoundingClientRect().width < 1) return;
+  // Detail pages (a provider, a project) keep the previous settings screen mounted but hidden;
+  // take the visible sidebar.
+  const sides = document?.querySelectorAll('[data-testid="settings-sidebar"]') ?? [];
+  let side: DomElement | null = null;
+  for (let i = 0; i < sides.length; i += 1) if (sides[i].getBoundingClientRect().width >= 1) side = sides[i];
+  if (!side) return;
   let column = side;
   let row: DomElement | null = null;
   for (let node = side.parentElement; node; node = node.parentElement) {
