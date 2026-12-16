@@ -14,6 +14,7 @@ All notable changes to Paseo Floating Islands. Versions follow [Semantic Version
 ### Fixed
 
 - The files panel no longer shows a thin line along its edge: its 1px outline is gone, the soft shadow stays.
+- No more line under the files panel's tabs (Files, Changes).
 - A long model name pushed the Create button out of the dialog. The model name now truncates and the other controls keep their size.
 
 ## 0.1.2 (2026-12-16)

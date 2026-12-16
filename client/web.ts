@@ -156,6 +156,10 @@ ${row} [data-fi-explorer] {
 /* The files panel is nearly the sea's tone, so the 1px outline read as a stray line along it;
    the soft lift alone sets it apart. */
 ${row} [data-fi-explorer][data-fi-explorer] { box-shadow: 0 6px 20px rgba(0,0,0,.07) !important; }
+/* No rule under the files panel's tabs: the tab row's own border and the 1px divider Paseo draws
+   as the last child of the rail around it. */
+${row} [data-fi-explorer] [data-testid="workspace-tabs-row"][data-testid="workspace-tabs-row"] { border-bottom-color: transparent !important; }
+${row} [data-fi-explorer] :has(> * > [data-testid="workspace-tabs-row"]) > :last-child:not(:has([data-testid="workspace-tabs-row"])):empty { background-color: transparent !important; }
 /* Settings renders in the shell's content area: drop that island, its own panes become islands. */
 ${row} > :last-child:not([data-testid="leading-region-slot"]) > :first-child:has([data-testid="settings-sidebar"]),
 ${row}:not(:has(> [data-fi-sidebar])) > :last-child:not([data-testid="leading-region-slot"]) > :first-child:has([data-testid="settings-sidebar"]) {
