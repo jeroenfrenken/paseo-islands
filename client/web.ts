@@ -23,7 +23,7 @@ interface DomElement {
   removeAttribute(name: string): void;
   querySelectorAll(selector: string): ArrayLike<DomElement>;
 }
-declare const location: { pathname: string } | undefined;
+declare const location: { pathname: string; hash: string } | undefined;
 declare const navigator: { userAgent: string } | undefined;
 declare const window:
   | {
@@ -537,6 +537,16 @@ const ops = (el: DomElement) => el as unknown as NodeOps;
  * project's sidebar group (letter tile or image), placed before the title. Without a sidebar group
  * to copy from, Paseo's project name stays.
  */
+// Paseo renames the slot while the project has a status; the icon is the box's first child, the
+// status badge (left out here) its second.
+function iconIn(group: DomElement): DomElement | undefined {
+  const slot = group.querySelectorAll('[data-testid="project-icon-only"], [data-testid^="project-status-indicator-"]')[0];
+  return slot?.children[0]?.children[0];
+}
+function workspaceKey(): string | null {
+  const match = /\/h\/([^/]+)\/workspace\/([^/?#]+)/.exec(typeof location === "undefined" ? "" : location.pathname + (location.hash ?? ""));
+  return match ? `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}` : null;
+}
 function syncProjectIcon(header: DomElement, title: DomElement) {
   const subtitle = header.querySelectorAll('[data-testid="workspace-header-subtitle"]')[0];
   const name = subtitle ? (ops(subtitle).textContent ?? "").trim() : "";
@@ -544,30 +554,32 @@ function syncProjectIcon(header: DomElement, title: DomElement) {
   if (!holder) return;
   const existing = holder.querySelectorAll(":scope > [data-fi-project-icon]")[0];
   let source: DomElement | undefined;
-  if (name) {
+  // Best source: the group around the selected workspace row. Paseo leaves the project name out of
+  // the header when it only repeats the workspace name, and the sidebar may name it differently.
+  const selected = document?.querySelectorAll('[data-testid^="sidebar-workspace-row-"][aria-selected="true"]') ?? [];
+  for (let i = 0; i < selected.length && !source; i += 1) {
+    const group = (selected[i] as unknown as { closest(sel: string): DomElement | null }).closest('[role="group"]');
+    if (group) source = iconIn(group);
+  }
+  if (!source && name) {
     const groups = document?.querySelectorAll('[role="group"][aria-label]') ?? [];
-    for (let i = 0; i < groups.length; i += 1) {
-      if (groups[i].getAttribute("aria-label") === name) {
-        // Paseo renames the slot while the project has a status; the icon is the box's first child,
-        // the status badge (left out here) its second.
-        const slot = groups[i].querySelectorAll('[data-testid="project-icon-only"], [data-testid^="project-status-indicator-"]')[0];
-        source = slot?.children[0]?.children[0];
-        if (source) break;
-      }
+    for (let i = 0; i < groups.length && !source; i += 1) {
+      if (groups[i].getAttribute("aria-label") === name) source = iconIn(groups[i]);
     }
   }
-  // With the sidebar closed its groups are gone; use the icon remembered from earlier.
-  const html = source ? ops(source).outerHTML : (iconCache()[name] ?? null);
-  if (source && name && iconCache()[name] !== html) rememberIcon(name, html as string);
+  // With the sidebar closed its groups are gone; use the icon remembered for this workspace.
+  const key = workspaceKey() ?? name;
+  const html = source ? ops(source).outerHTML : key ? (iconCache()[key] ?? null) : null;
+  if (source && key && iconCache()[key] !== html) rememberIcon(key, html as string);
   if (!html) {
     if (existing) ops(existing).remove();
     return;
   }
-  if (existing && existing.getAttribute("data-fi-project-icon") === name && ops(existing).innerHTML === html) return;
+  if (existing && existing.getAttribute("data-fi-project-icon") === (key ?? "") && ops(existing).innerHTML === html) return;
   if (existing) ops(existing).remove();
   const copy = (document as unknown as { createElement(tag: string): NodeOps }).createElement("div");
   copy.innerHTML = html;
-  copy.setAttribute("data-fi-project-icon", name);
+  copy.setAttribute("data-fi-project-icon", key ?? "");
   copy.setAttribute("aria-hidden", "true");
   ops(holder).insertBefore(copy, ops(holder).firstChild);
 }
