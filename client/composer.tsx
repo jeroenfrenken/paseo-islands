@@ -22,7 +22,7 @@ import { ModelPicker } from "./model-picker";
 import { activeWorkspaceIdFromRoute } from "./web";
 
 type Theme = PluginHostProps["theme"];
-type MenuId = "project" | "branch" | "more" | "model" | "thinking";
+type MenuId = "project" | "branch" | "more" | "model" | "thinking" | "mode";
 type PressState = PressableStateCallbackType & { hovered?: boolean };
 
 interface ModelOption {
@@ -34,10 +34,18 @@ interface ModelOption {
   thinking: { id: string; label: string }[];
   defaultThinking: string | null;
 }
+interface ModeOption {
+  id: string;
+  label: string;
+  description: string | null;
+  icon: string | null;
+}
 interface ProviderOption {
   id: string;
   label: string;
   models: ModelOption[];
+  modes: ModeOption[];
+  defaultMode: string | null;
 }
 
 export interface NewWorkspaceComposerProps {
@@ -52,13 +60,52 @@ export interface NewWorkspaceComposerProps {
   onCreated(): void;
 }
 
+const MODES_KEY = "@paseo-floating-islands:modes";
+type Storage = { getItem(key: string): string | null; setItem(key: string, value: string): void };
+const storage = () => (globalThis as { localStorage?: Storage }).localStorage;
+function readModes(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(storage()?.getItem(MODES_KEY) ?? "{}");
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function rememberMode(provider: string, mode: string) {
+  LAST.modes[provider] = mode;
+  try {
+    storage()?.setItem(MODES_KEY, JSON.stringify(LAST.modes));
+  } catch {}
+}
+
 /** Choices persist for the session, like Paseo's own composer remembering the last model. */
 const LAST = {
   provider: null as string | null,
   model: null as string | null,
   thinking: null as string | null,
+  /** Mode per provider: modes belong to a provider. Kept across restarts, see rememberMode. */
+  modes: readModes(),
   worktree: true,
 };
+
+interface PaseoProviderPrefs {
+  model?: string;
+  mode?: string;
+  thinkingByModel?: Record<string, string>;
+}
+/**
+ * What Paseo's own New workspace screen last used, so the dialog starts from the same provider,
+ * model, mode and thinking level. Read only; Paseo owns this record.
+ */
+function paseoPreferences(): { provider?: string; providerPreferences?: Record<string, PaseoProviderPrefs> } {
+  try {
+    const raw = storage()?.getItem("@paseo:create-agent-preferences");
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" ? (parsed as ReturnType<typeof paseoPreferences>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function uuid(): string {
   // Hermes has no crypto.randomUUID; the daemon only needs a well-formed v4 UUID.
@@ -127,9 +174,11 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
   );
   const onFileError = useCallback((message: string) => toast.error(message), [toast]);
   useEffect(() => listenForFiles(addFiles, onFileError), [addFiles, onFileError]);
-  const [provider, setProvider] = useState(LAST.provider);
+  const [prefs] = useState(paseoPreferences);
+  const [provider, setProvider] = useState(LAST.provider ?? prefs.provider ?? null);
   const [model, setModel] = useState(LAST.model);
   const [thinking, setThinking] = useState(LAST.thinking);
+  const [mode, setMode] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // A different project has different branches.
@@ -179,6 +228,8 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
               thinking: (m.thinkingOptions ?? []).map((t) => ({ id: t.id, label: t.label })),
               defaultThinking: m.defaultThinkingOptionId ?? null,
             })),
+          modes: (e.modes ?? []).map((m) => ({ id: m.id, label: m.label, description: m.description ?? null, icon: m.icon ?? null })),
+          defaultMode: e.defaultModeId ?? null,
         }));
     },
   });
@@ -190,16 +241,29 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
   });
 
   const providerOption = providers.data?.find((p) => p.id === provider) ?? providers.data?.[0] ?? null;
+  const providerPrefs = providerOption ? prefs.providerPreferences?.[providerOption.id] : undefined;
   const modelOption =
     providerOption?.models.find((m) => m.id === model) ??
+    providerOption?.models.find((m) => m.id === providerPrefs?.model) ??
     providerOption?.models.find((m) => m.isDefault) ??
     providerOption?.models.find((m) => !m.legacy) ??
     providerOption?.models[0] ??
     null;
   const thinkingOption =
     modelOption?.thinking.find((t) => t.id === thinking) ??
+    modelOption?.thinking.find((t) => t.id === providerPrefs?.thinkingByModel?.[modelOption.id]) ??
     modelOption?.thinking.find((t) => t.id === modelOption.defaultThinking) ??
     null;
+  // Without a mode the provider falls back to its own first mode, which for some is a read-only
+  // or ask-first mode. Pick what the user last chose, here or on Paseo's own screen.
+  const modeOption = providerOption
+    ? (providerOption.modes.find((m) => m.id === mode) ??
+      providerOption.modes.find((m) => m.id === LAST.modes[providerOption.id]) ??
+      providerOption.modes.find((m) => m.id === providerPrefs?.mode) ??
+      providerOption.modes.find((m) => m.id === providerOption.defaultMode) ??
+      providerOption.modes[0] ??
+      null)
+    : null;
 
   // --- create ---
   const ready = !!selectedRef && !!project && !!providerOption && prompt.trim().length > 0 && !submitting;
@@ -241,6 +305,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           config: {
             provider: modelOption ? `${providerOption.id}/${modelOption.id}` : providerOption.id,
             ...(thinkingOption ? { thinkingOptionId: thinkingOption.id } : {}),
+            ...(modeOption ? { modeId: modeOption.id } : {}),
           },
         },
       });
@@ -250,6 +315,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
         thinking: thinkingOption?.id ?? null,
         worktree,
       });
+      if (modeOption) rememberMode(providerOption.id, modeOption.id);
       setDraft("");
       setDraftAttachments([]);
       onCreated();
@@ -259,7 +325,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
     } finally {
       setSubmitting(false);
     }
-  }, [attachments, saveAttachment, baseBranch, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, toast, useWorktree, worktree]);
+  }, [attachments, saveAttachment, baseBranch, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree]);
 
   // Enter creates, Shift+Enter is a newline. Escape is the dialog's onRequestClose (see store).
   const onKeyPress = (e: { nativeEvent: { key: string; shiftKey?: boolean; isComposing?: boolean }; preventDefault?: () => void }) => {
@@ -350,6 +416,13 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           <Trigger theme={theme} onLayout={anchor("thinking")} onPress={() => toggle("thinking")} active={menu === "thinking"} label="Thinking">
             <Icon name="Brain" size={14} color={c.foregroundMuted} />
             <Text style={s.muted}>{thinkingOption.label}</Text>
+            <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
+          </Trigger>
+        ) : null}
+        {modeOption ? (
+          <Trigger theme={theme} onLayout={anchor("mode")} onPress={() => toggle("mode")} active={menu === "mode"} label="Mode">
+            <Icon name={modeOption.icon ?? "Shield"} size={14} color={c.foregroundMuted} />
+            <Text style={s.muted} numberOfLines={1}>{modeOption.label}</Text>
             <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
           </Trigger>
         ) : null}
@@ -446,6 +519,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
                 setProvider(p);
                 setModel(m);
                 setThinking(null);
+                setMode(null);
                 setMenu(null);
               }}
             />
@@ -460,6 +534,23 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
               <Text style={s.body}>{item.label}</Text>
             </MenuRow>
           )}
+        />
+      ) : null}
+      {menu === "mode" && providerOption ? (
+        <Menu theme={theme} left={anchors.mode ?? 160} bottom={52}
+          items={providerOption.modes.map((m) => ({ key: m.id, label: m.label }))}
+          render={(item) => {
+            const option = providerOption.modes.find((m) => m.id === item.key);
+            return (
+              <MenuRow theme={theme} active={item.key === modeOption?.id} onPress={() => { setMode(item.key); setMenu(null); }}>
+                <Icon name={option?.icon ?? "Shield"} size={13} color={c.foregroundMuted} />
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={s.body}>{item.label}</Text>
+                  {option?.description ? <Text style={s.mutedSmall} numberOfLines={2}>{option.description}</Text> : null}
+                </View>
+              </MenuRow>
+            );
+          }}
         />
       ) : null}
     </View>

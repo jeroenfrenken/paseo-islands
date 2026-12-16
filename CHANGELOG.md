@@ -2,6 +2,17 @@
 
 All notable changes to Paseo Floating Islands. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Mode control in the Cmd+N New workspace dialog, next to the thinking level. Pick the provider's mode (for example Auto mode, Accept File Edits or Bypass) for the first agent.
+
+### Fixed
+
+- The Cmd+N dialog created agents in the provider's first mode, which for some providers asks before every tool. It now starts with the mode you last picked in the dialog for that provider (kept across restarts), else the mode Paseo's own New workspace screen last used, else the provider's default.
+- The dialog also starts with the model and thinking level Paseo's own New workspace screen last used, when you have not picked one in the dialog yet.
+
 ## 0.1.1 (2026-12-16)
 
 ### Fixed

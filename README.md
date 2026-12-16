@@ -10,7 +10,7 @@ A plugin for [Paseo](https://paseo.sh) that turns the window into calm, floating
 
 - **Floating islands layout**: the sidebar, the workspace and the files panel are rounded panels on a deeper background. Each pane of a split is its own island.
 - **Floating top row**: the open workspace's title with its project icon, buttons for the three workspaces you used last, and Paseo's header buttons. Each switch button shows Paseo's status mark: ready ones (green dot) first, then the ones still working, then the finished ones you already saw.
-- **Cmd+N New workspace dialog**: a compact composer floats over the screen you are on, with project, branch, host, model, thinking level, Worktree or Local, and attachments. Cmd+P opens the project list.
+- **Cmd+N New workspace dialog**: a compact composer floats over the screen you are on, with project, branch, host, model, thinking level, mode, Worktree or Local, and attachments. Cmd+P opens the project list.
 - **Two themes**: Floating Islands · Night and Floating Islands · Day.
 - Works with the macOS desktop app (window buttons sit inside the sidebar island) and in the browser.
 
