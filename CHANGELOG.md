@@ -2,7 +2,7 @@
 
 All notable changes to Paseo Floating Islands. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.2 (2026-12-16)
 
 ### Added
 
