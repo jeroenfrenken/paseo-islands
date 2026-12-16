@@ -539,8 +539,11 @@ const ops = (el: DomElement) => el as unknown as NodeOps;
  */
 // Paseo renames the slot while the project has a status; the icon is the box's first child, the
 // status badge (left out here) its second.
-function iconIn(group: DomElement): DomElement | undefined {
-  const slot = group.querySelectorAll('[data-testid="project-icon-only"], [data-testid^="project-status-indicator-"]')[0];
+function iconIn(
+  root: DomElement,
+  selector = '[data-testid="project-icon-only"], [data-testid^="project-status-indicator-"]',
+): DomElement | undefined {
+  const slot = root.querySelectorAll(selector)[0];
   return slot?.children[0]?.children[0];
 }
 function workspaceKey(): string | null {
@@ -558,7 +561,10 @@ function syncProjectIcon(header: DomElement, title: DomElement) {
   // the header when it only repeats the workspace name, and the sidebar may name it differently.
   const selected = document?.querySelectorAll('[data-testid^="sidebar-workspace-row-"][aria-selected="true"]') ?? [];
   for (let i = 0; i < selected.length && !source; i += 1) {
-    const group = (selected[i] as unknown as { closest(sel: string): DomElement | null }).closest('[role="group"]');
+    // Sidebar grouped by status: every row carries its own project icon.
+    source = iconIn(selected[i], '[data-testid^="sidebar-row-project-icon-"]');
+    // Grouped by project: the icon sits in the group's header row.
+    const group = source ? null : (selected[i] as unknown as { closest(sel: string): DomElement | null }).closest('[role="group"]');
     if (group) source = iconIn(group);
   }
   if (!source && name) {
