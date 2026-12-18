@@ -2,13 +2,12 @@
 
 All notable changes to Paseo Floating Islands. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.3 (2026-12-18)
 
 ### Changed
 
 - The Cmd+N dialog opens the new workspace as soon as the app knows it (without a "Workspace unavailable" flash), like Paseo's own New workspace screen, instead of waiting until the worktree is set up, the agent runs and its first prompt has started.
 - The dialog preselects the project you last created a workspace in, then the project on screen, then the most recent one. Opening it from a project (its New workspace row or the Command Center) still preselects that project.
-
 - Turning off **Replace Paseo's New workspace** in the plugin settings now takes effect right away: Cmd+N, the sidebar + and the Command Center open Paseo's own full-screen New workspace page, without restarting Paseo.
 
 ### Fixed
