@@ -13,12 +13,15 @@ import {
 import { Icon, ProjectIcon, ProviderIcon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Image, type LayoutChangeEvent, Pressable, type PressableStateCallbackType, Text, View } from "react-native";
+import { ActivityIndicator, Image, type LayoutChangeEvent, Pressable, type PressableStateCallbackType, Text, type TextInput as NativeTextInput, View } from "react-native";
 import { MAX_ATTACHMENT_BYTES, saveAttachmentRpc } from "../shared/attachments";
 import { branchesRpc } from "../shared/git";
 import { attachmentsSupported, chooseFiles, type DraftAttachment, formatSize, listenForFiles } from "./attachments";
-import { getClient, getDraft, getDraftAttachments, setDraft, setDraftAttachments, setEscapeHandler } from "./store";
+import { canOpenRoutes, getClient, getDraft, getDraftAttachments, openProfileSettings, setDraft, setDraftAttachments, setEscapeHandler } from "./store";
+import { highlight } from "./hover";
 import { ModelPicker } from "./model-picker";
+import { type PickerProfile, usableProfiles } from "./picker-rules";
+import { snapshotEntries } from "./providers";
 import { openWorkspace } from "./switcher";
 import { activeWorkspaceIdFromRoute } from "./web";
 
@@ -29,6 +32,7 @@ type PressState = PressableStateCallbackType & { hovered?: boolean };
 interface ModelOption {
   id: string;
   label: string;
+  aliases: string[];
   description: string | null;
   legacy: boolean;
   isDefault: boolean;
@@ -44,6 +48,9 @@ interface ModeOption {
 interface ProviderOption {
   id: string;
   label: string;
+  status: "ready" | "loading" | "error";
+  error: string | null;
+  shownModels: string[];
   models: ModelOption[];
   modes: ModeOption[];
   defaultMode: string | null;
@@ -200,12 +207,15 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
   const [model, setModel] = useState(LAST.model);
   const [thinking, setThinking] = useState(LAST.thinking);
   const [mode, setMode] = useState<string | null>(null);
+  // What a profile sets beyond the controls in the dialog. Picking a model by hand drops it.
+  const [extras, setExtras] = useState<PickerProfile | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // A different project has different branches.
   useEffect(() => setBaseBranch(null), [selectedRef?.id]);
 
   // --- menus ---
+  const promptRef = useRef<NativeTextInput>(null);
   const [menu, setMenu] = useState<MenuId | null>(null);
   const [anchors, setAnchors] = useState<Partial<Record<MenuId, number>>>({});
   const anchor = (id: MenuId) => (e: LayoutChangeEvent) => {
@@ -228,21 +238,28 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
   }, [menu]);
 
   // --- data ---
-  const providers = useQuery({
+  const providersQuery = useQuery({
     queryKey: ["floating-islands", "providers", host.id],
     staleTime: 60_000,
-    queryFn: async (): Promise<ProviderOption[]> => {
-      const snapshot = await paseo.providers.snapshot();
-      return snapshot.entries
-        .filter((e) => e.enabled !== false && e.status === "ready")
-        .map((e) => ({
+    // The host answers right away and loads its providers in the background: ask again until it is done.
+    refetchInterval: (query) => (query.state.data?.loading ? 2_000 : false),
+    queryFn: async (): Promise<{ loading: boolean; options: ProviderOption[] }> => {
+      const entries = snapshotEntries(await paseo.providers.snapshot());
+      const loading = entries.some((e) => e.enabled !== false && e.status === "loading");
+      const options = entries
+        .filter((e) => e.enabled !== false && e.status !== "unavailable")
+        .map((e): ProviderOption => ({
           id: e.provider,
           label: e.label ?? e.provider,
+          status: e.status === "ready" || e.status === "error" ? e.status : "loading",
+          error: e.error ?? null,
+          shownModels: e.shownModels ?? [],
           models: (e.models ?? [])
             .filter((m) => m.isSelectable !== false)
             .map((m) => ({
               id: m.id,
               label: m.label,
+              aliases: m.aliases ?? [],
               description: m.description ?? null,
               legacy: m.legacy === true,
               isDefault: m.isDefault === true,
@@ -252,8 +269,19 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           modes: (e.modes ?? []).map((m) => ({ id: m.id, label: m.label, description: m.description ?? null, icon: m.icon ?? null })),
           defaultMode: e.defaultModeId ?? null,
         }));
+      return { loading, options };
     },
   });
+  // The picker also lists providers that are starting or failed; only ready ones can run an agent.
+  const allProviders = providersQuery.data?.options ?? [];
+  const providers = allProviders.filter((p) => p.status === "ready");
+  // Profiles live in the host's config. Without access to it the picker just has no profiles.
+  const profilesQuery = useQuery({
+    queryKey: ["floating-islands", "profiles", host.id],
+    staleTime: 10_000,
+    queryFn: async () => (await paseo.config.get()).config.agentProfiles ?? [],
+  });
+  const profiles = usableProfiles(profilesQuery.data ?? [], providers);
   const branches = useQuery({
     queryKey: ["floating-islands", "branches", host.id, project?.rootPath],
     enabled: !!project?.rootPath && canWorktree && menu === "branch",
@@ -261,7 +289,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
     queryFn: () => listBranches({ cwd: project!.rootPath }),
   });
 
-  const providerOption = providers.data?.find((p) => p.id === provider) ?? providers.data?.[0] ?? null;
+  const providerOption = providers.find((p) => p.id === provider) ?? providers[0] ?? null;
   const providerPrefs = providerOption ? prefs.providerPreferences?.[providerOption.id] : undefined;
   const modelOption =
     providerOption?.models.find((m) => m.id === model) ??
@@ -370,6 +398,8 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
             provider: modelOption ? `${providerOption.id}/${modelOption.id}` : providerOption.id,
             ...(thinkingOption ? { thinkingOptionId: thinkingOption.id } : {}),
             ...(modeOption ? { modeId: modeOption.id } : {}),
+            ...(extras?.options ? { options: extras.options } : {}),
+            ...(extras?.systemPrompt ? { systemPrompt: extras.systemPrompt } : {}),
           },
         },
       });
@@ -382,7 +412,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
       // Stays "submitting" on success until the dialog closes on the new workspace.
       setSubmitting(false);
     }
-  }, [attachments, saveAttachment, baseBranch, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree, host.id, openPending]);
+  }, [attachments, saveAttachment, baseBranch, extras, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree, host.id, openPending]);
 
   // Enter creates, Shift+Enter is a newline. Escape is the dialog's onRequestClose (see store).
   const onKeyPress = (e: { nativeEvent: { key: string; shiftKey?: boolean; isComposing?: boolean }; preventDefault?: () => void }) => {
@@ -397,7 +427,12 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
 
   return (
     <View style={s.card}>
-      <View style={s.header}>
+      {/* Under the open menu: a press anywhere else in the card closes it. The header and footer sit
+          above this and let presses between their buttons through, so another menu opens in one press. */}
+      {menu ? (
+        <Pressable accessibilityLabel="Close menu" onPress={() => { setMenu(null); promptRef.current?.focus(); }} style={s.menuBackdrop} />
+      ) : null}
+      <View style={s.header} pointerEvents="box-none">
         <Trigger theme={theme} onLayout={anchor("project")} onPress={() => toggle("project")} active={menu === "project"} label="Project">
           {selectedRef ? <ProjectIcon project={selectedRef} size={18} /> : <Icon name="Folder" size={16} color={c.foregroundMuted} />}
           <Text style={s.strong} numberOfLines={1}>{project?.displayName ?? "Choose project"}</Text>
@@ -411,8 +446,8 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
         <Trigger theme={theme} onLayout={anchor("more")} onPress={() => toggle("more")} active={menu === "more"} label="More options">
           <Icon name="Ellipsis" size={16} color={c.foregroundMuted} />
         </Trigger>
-        <View style={{ flex: 1 }} />
-        <View style={s.hostPill}>
+        <View style={{ flex: 1 }} pointerEvents="none" />
+        <View style={s.hostPill} pointerEvents="none">
           <Icon name="Monitor" size={13} color={c.foregroundMuted} />
           <Text style={s.mutedSmall} numberOfLines={1}>{host.label}</Text>
         </View>
@@ -424,6 +459,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
       </View>
 
       <TextInput
+        ref={promptRef}
         autoFocus
         multiline
         value={prompt}
@@ -457,7 +493,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
         </ScrollView>
       ) : null}
 
-      <View style={s.footer}>
+      <View style={s.footer} pointerEvents="box-none">
         {attachmentsSupported() ? (
           <Trigger theme={theme} onPress={() => chooseFiles(addFiles, onFileError)} label="Add images or files">
             <Icon name="Paperclip" size={14} color={c.foregroundMuted} />
@@ -492,13 +528,13 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           <Icon name={useWorktree ? "GitBranch" : "Folder"} size={14} color={c.foregroundMuted} />
           <Text style={s.muted}>{useWorktree ? "Worktree" : "Local"}</Text>
         </Trigger>
-        <View style={{ flex: 1 }} />
+        <View style={{ flex: 1 }} pointerEvents="none" />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Create workspace"
           disabled={!ready}
           onPress={() => void submit()}
-          style={({ pressed }) => [s.create, !ready && { opacity: 0.45 }, pressed && { opacity: 0.8 }]}
+          style={({ pressed, hovered }: PressState) => [s.create, !ready ? { opacity: 0.45 } : pressed ? { opacity: 0.75 } : hovered ? { opacity: 0.88 } : null]}
         >
           {submitting ? <ActivityIndicator size="small" color={c.surface0} /> : <Text style={s.createText}>Create</Text>}
           <Icon name="CornerDownLeft" size={13} color={c.surface0} />
@@ -565,18 +601,48 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
       ) : null}
       {menu === "model" ? (
         <View style={{ position: "absolute", left: Math.max(8, Math.min(anchors.model ?? 12, 70)), bottom: 52, zIndex: 10 }}>
-          {providers.isLoading ? (
+          {providersQuery.isLoading || (providersQuery.data?.loading && allProviders.length === 0) ? (
             <View style={s.thinkingRow}><ActivityIndicator size="small" color={c.foregroundMuted} /></View>
           ) : (
             <ModelPicker
               theme={theme}
-              providers={providers.data ?? []}
+              providers={allProviders}
+              profiles={profiles}
+              error={providersQuery.data ? null : (providersQuery.error?.message ?? null)}
               selected={providerOption && modelOption ? { provider: providerOption.id, model: modelOption.id } : null}
               onSelect={(p, m) => {
                 setProvider(p);
                 setModel(m);
                 setThinking(null);
                 setMode(null);
+                setExtras(null);
+                setMenu(null);
+              }}
+              // Marked only while the dialog still has what the profile set.
+              selectedProfile={
+                extras &&
+                extras.provider === providerOption?.id &&
+                (!extras.model || extras.model === modelOption?.id) &&
+                (!extras.mode || extras.mode === modeOption?.id) &&
+                (!extras.thinking || extras.thinking === thinkingOption?.id)
+                  ? extras.id
+                  : null
+              }
+              onEditProfiles={
+                profilesQuery.data && canOpenRoutes()
+                  ? () => {
+                      setMenu(null);
+                      onClose?.();
+                      openProfileSettings(host.id);
+                    }
+                  : undefined
+              }
+              onSelectProfile={(profile) => {
+                setProvider(profile.provider);
+                setModel(profile.model);
+                setThinking(profile.thinking);
+                setMode(profile.mode);
+                setExtras(profile);
                 setMenu(null);
               }}
             />
@@ -584,7 +650,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
         </View>
       ) : null}
       {menu === "thinking" && modelOption ? (
-        <Menu theme={theme} left={anchors.thinking ?? 120} bottom={52}
+        <Menu theme={theme} left={anchors.thinking ?? 120} bottom={52} width={180}
           items={modelOption.thinking.map((t) => ({ key: t.id, label: t.label }))}
           render={(item) => (
             <MenuRow theme={theme} active={item.key === thinkingOption?.id} onPress={() => { setThinking(item.key); setMenu(null); }}>
@@ -656,7 +722,7 @@ function Trigger({ theme, children, onPress, onLayout, active, disabled, label, 
         maxWidth: 260,
         flexShrink: shrink ? 1 : 0,
         minWidth: shrink ? 0 : undefined,
-        backgroundColor: active || state.hovered || state.pressed ? theme.colors.surface2 : "transparent",
+        ...highlight(theme, { ...state, on: active }),
         opacity: disabled ? 0.6 : 1,
       })}
     >
@@ -674,10 +740,11 @@ function MenuRow({ theme, children, onPress, active }: { theme: Theme; children:
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
+        minHeight: 32,
+        paddingHorizontal: 8,
+        paddingVertical: 6,
         borderRadius: 7,
-        backgroundColor: state.hovered || state.pressed ? theme.colors.surface2 : "transparent",
+        ...highlight(theme, state),
       })}
     >
       {children}
@@ -697,8 +764,8 @@ interface MenuItem {
 }
 
 /** A dropdown over the card. `render` gets the lowercased query and returns null to hide a row. */
-function Menu({ theme, left, top, bottom, items, render, searchPlaceholder, footer, loading, error }: {
-  theme: Theme; left: number; top?: number; bottom?: number; items: MenuItem[];
+function Menu({ theme, left, top, bottom, items, render, searchPlaceholder, footer, loading, error, width = 300 }: {
+  theme: Theme; left: number; width?: number; top?: number; bottom?: number; items: MenuItem[];
   render(item: MenuItem, query: string): ReactNode; searchPlaceholder?: string; footer?: ReactNode;
   loading?: boolean; error?: string | null;
 }) {
@@ -712,7 +779,7 @@ function Menu({ theme, left, top, bottom, items, render, searchPlaceholder, foot
         left: Math.max(8, left),
         ...(top !== undefined ? { top } : {}),
         ...(bottom !== undefined ? { bottom } : {}),
-        width: 300,
+        width,
         maxHeight: 340,
         padding: 6,
         gap: 4,
@@ -771,7 +838,9 @@ function useStyles(theme: Theme, compact: boolean) {
     const sm = theme.fontSize?.sm ?? 12;
     return {
       card: { width: "100%" as const, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1 },
+      menuBackdrop: { position: "absolute" as const, top: 0, right: 0, bottom: 0, left: 0, zIndex: 5, cursor: "auto" as const },
       header: {
+        zIndex: 6,
         flexDirection: "row" as const,
         alignItems: "center" as const,
         gap: 2,
@@ -800,7 +869,7 @@ function useStyles(theme: Theme, compact: boolean) {
       chipName: { color: c.foreground, fontSize: theme.fontSize?.sm ?? 12 },
       chipSize: { color: c.foregroundMuted, fontSize: (theme.fontSize?.sm ?? 12) - 1 },
       chipRemove: { padding: 4, borderRadius: 6 },
-      footer: { flexDirection: "row" as const, alignItems: "center" as const, gap: 4, paddingHorizontal: 12, paddingBottom: 12, paddingTop: 4 },
+      footer: { zIndex: 6, flexDirection: "row" as const, alignItems: "center" as const, gap: 4, paddingHorizontal: 12, paddingBottom: 12, paddingTop: 4 },
       strong: { color: c.foreground, fontSize: base, fontWeight: "500" as const, flexShrink: 1 },
       body: { color: c.foreground, fontSize: base - 1, flexShrink: 1 },
       fixed: { flexShrink: 0 },

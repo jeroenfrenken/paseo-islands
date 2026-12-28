@@ -2,6 +2,26 @@
 
 All notable changes to Paseo Floating Islands. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.1.4 (2026-12-28)
+
+### Added
+
+- Agent profiles in the Cmd+N dialog's model picker, as in Paseo's own. Picking one sets its provider, model, mode, thinking level, provider options and system prompt. Search covers profiles too, and the gear next to Profiles opens them in Paseo's settings.
+- The picker follows the models picked under Settings > Providers and folds the others under "All models".
+- Providers that are still starting or failed to start are listed with their status or error.
+
+### Changed
+
+- Tidier model picker: inset rows with rounded highlights, icons and labels lined up, settings at the right edge without repeating the name, and a check on the profile in use.
+- Softer, consistent hover and pressed states throughout the dialog.
+- Arrow keys in the picker work as in Paseo's: ← goes to the list of providers, → goes back to the models.
+
+### Fixed
+
+- A click elsewhere in the Cmd+N dialog now closes the open menu (project, branch, model, thinking level, mode). Clicking another control opens its menu right away.
+- The Cmd+N dialog's model picker was empty and said "No providers are ready on this host", also when providers were ready. It now reads the compact provider list Paseo's app hands to plugins ([#1](https://github.com/jeroenfrenken/paseo-islands/issues/1)).
+- Providers that are still starting when the dialog opens now show up once they are ready, and a failed request shows its error.
+
 ## 0.1.3 (2026-12-18)
 
 ### Changed

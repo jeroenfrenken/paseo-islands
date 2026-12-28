@@ -43,13 +43,24 @@ export function setTakeOver(value: boolean) {
   takeOver = value;
 }
 
-/** Paseo's own New workspace page, as its router reaches it on web and desktop. */
-function openPaseoNewWorkspacePage(projectId: string | null): boolean {
+/** Whether this client can open Paseo's pages by route: web and desktop. */
+export const canOpenRoutes = () =>
+  typeof history !== "undefined" && typeof dispatchEvent !== "undefined" && typeof PopStateEvent !== "undefined";
+
+/** Goes to one of Paseo's own pages, as its router reaches it on web and desktop. */
+function openRoute(url: string): boolean {
   if (typeof history === "undefined" || typeof dispatchEvent === "undefined" || typeof PopStateEvent === "undefined") return false;
-  history.pushState(null, "", projectId ? `/new?projectId=${encodeURIComponent(projectId)}` : "/new");
+  history.pushState(null, "", url);
   dispatchEvent(new PopStateEvent("popstate", { state: null }));
   return true;
 }
+
+const openPaseoNewWorkspacePage = (projectId: string | null) =>
+  openRoute(projectId ? `/new?projectId=${encodeURIComponent(projectId)}` : "/new");
+
+/** The host's agent profiles in Paseo's settings, where its own model picker links to as well. */
+export const openProfileSettings = (serverId: string) =>
+  openRoute(`/settings/hosts/${encodeURIComponent(serverId)}/agent-profiles`);
 
 /** Opens the floating dialog, or the full-screen form when no host is mounted to draw it. */
 export function openNewWorkspace(projectId: string | null = null, projectName: string | null = null) {
