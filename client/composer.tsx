@@ -24,6 +24,7 @@ import { type PickerProfile, usableProfiles } from "./picker-rules";
 import { snapshotEntries } from "./providers";
 import { openWorkspace } from "./switcher";
 import { activeWorkspaceIdFromRoute } from "./web";
+import { type ProjectChoice, resolveProject, workspaceTarget } from "./workspace-target";
 
 type Theme = PluginHostProps["theme"];
 type MenuId = "project" | "branch" | "more" | "model" | "thinking" | "mode";
@@ -60,8 +61,7 @@ export interface NewWorkspaceComposerProps {
   theme: Theme;
   host: { id: string; label: string };
   compact: boolean;
-  /** Preselected project id; otherwise the workspace on screen, then the most recent one. */
-  projectId: string | null;
+  projectId: ProjectChoice;
   /** Paseo's sidebar project rows only tell us the project's display name. */
   projectName?: string | null;
   onClose?(): void;
@@ -124,31 +124,32 @@ function uuid(): string {
 }
 
 const LAST_PROJECT_KEY = "@paseo-floating-islands:last-project";
-function readLastProject(hostId: string): string | null {
+function readLastProject(hostId: string): ProjectChoice {
   try {
     const parsed: unknown = JSON.parse(storage()?.getItem(LAST_PROJECT_KEY) ?? "{}");
-    const id = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>)[hostId] : null;
-    return typeof id === "string" ? id : null;
+    const id = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>)[hostId] : undefined;
+    return typeof id === "string" || id === null ? id : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
-function rememberLastProject(hostId: string, projectId: string) {
+function rememberLastProject(hostId: string, projectId: string | null) {
   try {
     const parsed: unknown = JSON.parse(storage()?.getItem(LAST_PROJECT_KEY) ?? "{}");
-    const all = parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+    const all = parsed && typeof parsed === "object" ? (parsed as Record<string, string | null>) : {};
     storage()?.setItem(LAST_PROJECT_KEY, JSON.stringify({ ...all, [hostId]: projectId }));
   } catch {}
 }
 
 /** The project of the last workspace made here, then the workspace on screen, then the most recent. */
-function useDefaultProjectId(hostId: string): string | null {
+function useDefaultProjectId(hostId: string): ProjectChoice {
   const [onScreen] = useState(activeWorkspaceIdFromRoute);
   const [lastCreated] = useState(() => readLastProject(hostId));
   const recent = useWorkspaces({ hosts: [hostId], orderBy: ["lastPromptAt", "desc"] });
-  const current = useWorkspace(onScreen ?? "", (w) => w.projectId);
-  const latest = useWorkspace(recent[0] ?? "", (w) => w.projectId);
-  return lastCreated ?? current ?? latest ?? null;
+  const current = useWorkspace(onScreen ?? "");
+  const latest = useWorkspace(recent[0] ?? "");
+  if (lastCreated !== undefined) return lastCreated;
+  return current ? current.projectId : latest?.projectId;
 }
 
 const shortBranch = (ref: string) => ref.replace(/^origin\//, "");
@@ -164,12 +165,11 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
   // --- selection ---
   const projects = useProjects({ hosts: [host.id] });
   const fallbackProjectId = useDefaultProjectId(host.id);
-  const [selectedId, setSelectedId] = useState<string | null>(projectId);
+  const [selectedId, setSelectedId] = useState<ProjectChoice>(projectId);
   const byName = useMemo(() => ({ hosts: [host.id], where: (p: { displayName: string }) => p.displayName === projectName }), [host.id, projectName]);
   const named = useProjects(byName)[0] ?? null;
-  const wanted = selectedId ?? named?.id ?? fallbackProjectId;
-  const selectedRef: ProjectRef | null =
-    projects.find((r) => r.id === wanted) ?? projects.find((r) => r.key === wanted) ?? projects[0] ?? null;
+  const selectedRef = resolveProject(projects, selectedId, projectName, named, fallbackProjectId);
+  const noProject = selectedRef === null;
   const project = useProject(selectedRef ?? { kind: "project", key: "", hostId: host.id, id: "" });
   const canWorktree = project?.kind === "git";
   const [worktree, setWorktree] = useState(LAST.worktree);
@@ -212,7 +212,10 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
   const [submitting, setSubmitting] = useState(false);
 
   // A different project has different branches.
-  useEffect(() => setBaseBranch(null), [selectedRef?.id]);
+  useEffect(() => {
+    setBaseBranch(null);
+    setNewBranch("");
+  }, [selectedRef?.id]);
 
   // --- menus ---
   const promptRef = useRef<NativeTextInput>(null);
@@ -315,7 +318,8 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
     : null;
 
   // --- create ---
-  const ready = !!selectedRef && !!project && !!providerOption && prompt.trim().length > 0 && !submitting;
+  const target = workspaceTarget(selectedRef, project?.rootPath, useWorktree, baseBranch, newBranch);
+  const ready = !!target && !!providerOption && !!modelOption && prompt.trim().length > 0 && !submitting;
   // Open the new workspace as soon as the app knows it, like Paseo's own screen does, instead of
   // waiting until the worktree is set up, the agent runs and its first prompt has started.
   const [pendingWorkspace, setPendingWorkspace] = useState<string | null>(null);
@@ -336,12 +340,11 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
   }, [pendingKnown, pendingWorkspace, openPending]);
 
   const submit = useCallback(async () => {
-    if (!ready || !selectedRef || !project || !providerOption) return;
+    if (!ready || !target || !providerOption || !modelOption) return;
     setSubmitting(true);
     setMenu(null);
     const agentId = uuid();
     try {
-      const branchName = newBranch.trim();
       const images = attachments.filter((a) => a.isImage).map((a) => ({ data: a.base64, mimeType: a.mimeType }));
       const files = await Promise.all(
         attachments
@@ -362,13 +365,13 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           worktree,
         });
         if (modeOption) rememberMode(providerOption.id, modeOption.id);
-        rememberLastProject(host.id, selectedRef.id);
+        rememberLastProject(host.id, selectedRef?.id ?? null);
         setDraft("");
         setDraftAttachments([]);
         onCreated();
       };
       finishRef.current = finish;
-      const created = await paseo.projects.ref(selectedRef).createWorkspace({
+      const created = await paseo.workspaces.create({
         onEvent: (snapshot) => {
           // "accepted" carries an id the app does not know yet; opening it then shows
           // "Workspace unavailable". From workspace_ready on, the effect below waits for the app.
@@ -376,26 +379,15 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
           const id = snapshot.workspaceId ?? snapshot.workspace?.id;
           if (id) setPendingWorkspace(id);
         },
-        ...(useWorktree
-          ? {
-              source: {
-                kind: "worktree" as const,
-                cwd: project.rootPath,
-                projectId: selectedRef.id,
-                ...(baseBranch ? { baseBranch } : {}),
-                ...(branchName ? { action: "branch-off" as const, branchName } : {}),
-              },
-            }
-          : {}),
+        source: target.source,
         agent: {
           agentId,
-          // The daemon re-bases this into the new worktree, relative to the source directory.
-          cwd: project.rootPath,
+          cwd: target.cwd,
           prompt: prompt.trim(),
           ...(images.length > 0 ? { images } : {}),
           ...(files.length > 0 ? { attachments: files } : {}),
           config: {
-            provider: modelOption ? `${providerOption.id}/${modelOption.id}` : providerOption.id,
+            provider: `${providerOption.id}/${modelOption.id}`,
             ...(thinkingOption ? { thinkingOptionId: thinkingOption.id } : {}),
             ...(modeOption ? { modeId: modeOption.id } : {}),
             ...(extras?.options ? { options: extras.options } : {}),
@@ -412,7 +404,7 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
       // Stays "submitting" on success until the dialog closes on the new workspace.
       setSubmitting(false);
     }
-  }, [attachments, saveAttachment, baseBranch, extras, modelOption, newBranch, onCreated, paseo, project, prompt, providerOption, ready, selectedRef, thinkingOption, modeOption, toast, useWorktree, worktree, host.id, openPending]);
+  }, [attachments, saveAttachment, extras, modelOption, onCreated, paseo, prompt, providerOption, ready, selectedRef, target, thinkingOption, modeOption, toast, worktree, host.id, openPending]);
 
   // Enter creates, Shift+Enter is a newline. Escape is the dialog's onRequestClose (see store).
   const onKeyPress = (e: { nativeEvent: { key: string; shiftKey?: boolean; isComposing?: boolean }; preventDefault?: () => void }) => {
@@ -435,14 +427,16 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
       <View style={s.header} pointerEvents="box-none">
         <Trigger theme={theme} onLayout={anchor("project")} onPress={() => toggle("project")} active={menu === "project"} label="Project">
           {selectedRef ? <ProjectIcon project={selectedRef} size={18} /> : <Icon name="Folder" size={16} color={c.foregroundMuted} />}
-          <Text style={s.strong} numberOfLines={1}>{project?.displayName ?? "Choose project"}</Text>
+          <Text style={s.strong} numberOfLines={1}>{noProject ? "No project" : project?.displayName ?? "Choose project"}</Text>
           <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
         </Trigger>
-        <Trigger theme={theme} onLayout={anchor("branch")} onPress={() => toggle("branch")} active={menu === "branch"} disabled={!useWorktree} label="Base branch">
-          <Icon name="GitBranch" size={14} color={c.foregroundMuted} />
-          <Text style={s.muted} numberOfLines={1}>{branchLabel}{useWorktree && newBranch.trim() ? ` → ${newBranch.trim()}` : ""}</Text>
-          {useWorktree ? <Icon name="ChevronDown" size={13} color={c.foregroundMuted} /> : null}
-        </Trigger>
+        {!noProject ? (
+          <Trigger theme={theme} onLayout={anchor("branch")} onPress={() => toggle("branch")} active={menu === "branch"} disabled={!useWorktree} label="Base branch">
+            <Icon name="GitBranch" size={14} color={c.foregroundMuted} />
+            <Text style={s.muted} numberOfLines={1}>{branchLabel}{useWorktree && newBranch.trim() ? ` → ${newBranch.trim()}` : ""}</Text>
+            {useWorktree ? <Icon name="ChevronDown" size={13} color={c.foregroundMuted} /> : null}
+          </Trigger>
+        ) : null}
         <Trigger theme={theme} onLayout={anchor("more")} onPress={() => toggle("more")} active={menu === "more"} label="More options">
           <Icon name="Ellipsis" size={16} color={c.foregroundMuted} />
         </Trigger>
@@ -519,15 +513,17 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
             <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
           </Trigger>
         ) : null}
-        <Trigger
-          theme={theme}
-          disabled={!canWorktree}
-          onPress={() => setWorktree((w) => !w)}
-          label={useWorktree ? "Worktree, press for project folder" : "Project folder, press for worktree"}
-        >
-          <Icon name={useWorktree ? "GitBranch" : "Folder"} size={14} color={c.foregroundMuted} />
-          <Text style={s.muted}>{useWorktree ? "Worktree" : "Local"}</Text>
-        </Trigger>
+        {!noProject ? (
+          <Trigger
+            theme={theme}
+            disabled={!canWorktree}
+            onPress={() => setWorktree((w) => !w)}
+            label={useWorktree ? "Worktree, press for project folder" : "Project folder, press for worktree"}
+          >
+            <Icon name={useWorktree ? "GitBranch" : "Folder"} size={14} color={c.foregroundMuted} />
+            <Text style={s.muted}>{useWorktree ? "Worktree" : "Local"}</Text>
+          </Trigger>
+        ) : null}
         <View style={{ flex: 1 }} pointerEvents="none" />
         <Pressable
           accessibilityRole="button"
@@ -544,14 +540,25 @@ export function NewWorkspaceComposer({ theme, host, compact, projectId, projectN
       {/* Menus float over the card, anchored under (or above) their trigger. */}
       {menu === "project" ? (
         <Menu theme={theme} left={anchors.project ?? 12} top={48} searchPlaceholder="Search projects"
-          items={projects.map((ref) => ({ key: ref.key, ref }))}
-          render={(item, q) => (
-            <ProjectItem projectRef={item.ref!} query={q} theme={theme} active={item.ref!.id === selectedRef?.id}
-              onPress={() => { setSelectedId(item.ref!.id); setMenu(null); }} />
-          )}
+          items={[{ key: "no-project" }, ...projects.map((ref) => ({ key: ref.key, ref }))]}
+          render={({ ref }, q) => {
+            const pick = () => {
+              setSelectedId(ref?.id ?? null);
+              setMenu(null);
+              promptRef.current?.focus();
+            };
+            if (ref) return <ProjectItem projectRef={ref} query={q} theme={theme} active={ref.id === selectedRef?.id} onPress={pick} />;
+            if (!"no project".includes(q)) return null;
+            return (
+              <MenuRow theme={theme} active={noProject} onPress={pick}>
+                <Icon name="Folder" size={16} color={c.foregroundMuted} />
+                <Text style={s.body}>No project</Text>
+              </MenuRow>
+            );
+          }}
         />
       ) : null}
-      {menu === "branch" ? (
+      {menu === "branch" && useWorktree ? (
         <Menu theme={theme} left={anchors.branch ?? 120} top={48} searchPlaceholder="Search branches"
           loading={branches.isLoading} error={branches.error ? "Could not read branches" : null}
           items={[

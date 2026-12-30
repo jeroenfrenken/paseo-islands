@@ -78,7 +78,7 @@ export function NewWorkspaceScreen({ theme, host, layout, params }: PluginScreen
           theme={theme}
           host={host}
           compact={layout.compact}
-          projectId={params.projectId ?? null}
+          projectId={params.noProject === "1" ? null : params.projectId}
           // The composer focuses the new agent, which navigates away from this screen.
           onCreated={() => {}}
         />

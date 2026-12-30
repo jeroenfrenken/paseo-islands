@@ -2,6 +2,24 @@
 
 All notable changes to Paseo Floating Islands. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.1.5 (2026-12-30)
+
+Requires Paseo 0.23.0 or later.
+
+### Added
+
+- Choose **No project** in the Cmd+N dialog to start a chat in its own folder on the host. The dialog hides branch and worktree controls and remembers the choice per host.
+- The sidebar's **No project** button and Paseo's projectless New workspace links open the dialog with **No project** selected.
+
+### Changed
+
+- The docked sidebar in the main window and the Settings navigation are now transparent. They sit directly on the window background in Floating Islands · Night and Day instead of floating as separate panels; the workspace, files panel, split panes and Settings detail page remain islands.
+- The sidebar's top scroll fade now fades from the window background instead of the old sidebar surface.
+
+### Fixed
+
+- Switching projects clears both branch fields.
+
 ## 0.1.4 (2026-12-28)
 
 ### Added

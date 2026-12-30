@@ -1,7 +1,7 @@
 {
   "id": "floating-islands",
   "name": "Paseo Floating Islands",
-  "description": "A floating New workspace dialog on Cmd+N and an island-style window layout",
+  "description": "A floating New workspace dialog on Cmd+N and a floating-island window layout with a transparent sidebar",
   "media": [
     "screenshots/night-split.png",
     "screenshots/day-split.png",
@@ -13,7 +13,7 @@
     "screenshots/day-collapsed.png"
   ],
   "requirements": {
-    "paseo": ">=0.21.4"
+    "paseo": ">=0.23.0"
   },
   "icon": "assets/icon.png"
 }

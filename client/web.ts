@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import type { Spacing } from "../shared/settings";
+import { settingsSidebarCss, sidebarCss } from "./sidebar";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
 interface StyleElement {
@@ -116,11 +117,7 @@ function css(spacing: Spacing, palette: IslandPalette, panes: boolean): string {
     box-sizing: border-box !important;`;
   return `
 ${row} { background-color: ${palette.sea} !important; }
-/* The slot is an island only while docked beside the workspace (see computeTags). */
-${row} > [data-fi-sidebar] {
-  margin: ${edge}px 0 ${gap}px ${edge}px !important;
-  ${island}
-}
+${sidebarCss(row, edge, gap, radius, palette.sea)}
 ${row} > [data-testid="leading-region-slot"] + div:not(:last-child) {
   background-color: transparent !important;
   border-right-color: transparent !important;
@@ -169,12 +166,9 @@ ${row}:not(:has(> [data-fi-sidebar])) > :last-child:not([data-testid="leading-re
   box-shadow: none !important;
   background-color: ${palette.sea} !important;
 }
-/* Settings: sidebar and detail pane as islands on the sea. */
+/* Settings: the navigation sits on the sea like the main sidebar; the detail pane is an island. */
 [data-fi-sea] { background-color: ${palette.sea} !important; }
-[data-fi-settings-side] {
-  margin: ${edge}px 0 ${gap}px ${edge}px !important;
-  ${island}
-}
+${settingsSidebarCss(edge, gap, radius, palette.sea)}
 [data-fi-settings-detail] {
   margin: ${edge}px ${gap}px ${gap}px ${gap}px !important;
   background-color: ${palette.surface} !important;

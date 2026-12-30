@@ -2,17 +2,18 @@
 
 # Paseo Floating Islands
 
-A plugin for [Paseo](https://paseo.sh) that turns the window into calm, floating islands. The sidebar, every pane of a split and the files panel each float as their own rounded panel. On top, the workspace title, quick switch buttons for your last workspaces and the header buttons sit as small islands. Cmd+N opens New workspace as a floating dialog.
+A plugin for [Paseo](https://paseo.sh) that turns the window into calm, floating islands. The workspace, every pane of a split and the files panel each float as their own rounded panel, while the sidebar sits directly on the window background. On top, the workspace title, quick switch buttons for your last workspaces and the header buttons sit as small islands. Cmd+N opens New workspace as a floating dialog.
 
 ![Split screen, Night](screenshots/night-split.png)
 
 ## Features
 
-- **Floating islands layout**: the sidebar, the workspace and the files panel are rounded panels on a deeper background. Each pane of a split is its own island.
+- **Floating islands layout**: the workspace and the files panel are rounded panels on a deeper background, and the sidebar sits directly on the window background. Each pane of a split is its own island. Settings uses the same look: its navigation sits on the window background and the page beside it floats as an island.
 - **Floating top row**: the open workspace's title with its project icon, buttons for the three workspaces you used last, and Paseo's header buttons. Each switch button shows Paseo's status mark: ready ones (green dot) first, then the ones still working, then the finished ones you already saw.
 - **Cmd+N New workspace dialog**: a compact composer floats over the screen you are on, with project, branch, host, model, thinking level, mode, Worktree or Local, and attachments. Cmd+P opens the project list.
+- **Chat without a project**. Choose **No project** at the top of the project list. Paseo creates a separate folder for the chat and the dialog remembers your choice on this host.
 - **Two themes**: Floating Islands · Night and Floating Islands · Day.
-- Works with the macOS desktop app (window buttons sit inside the sidebar island) and in the browser.
+- Works with the macOS desktop app (window buttons sit at the top of the sidebar) and in the browser.
 
 ## Screenshots
 
@@ -46,7 +47,7 @@ Sidebar closed: the title island starts right after the window buttons.
 
 ## Install
 
-Requires Paseo 0.21.4 or later, with plugins enabled.
+Requires Paseo 0.23.0 or later, with plugins enabled.
 
 ```sh
 paseo plugin install https://github.com/jeroenfrenken/paseo-islands
@@ -71,6 +72,7 @@ See [OVERVIEW.md](OVERVIEW.md) for the full description.
 ```sh
 npm install
 npm run typecheck
+npm test                     # Node 22.6 or later
 paseo plugin install ./        # from a local checkout
 paseo plugin reload floating-islands
 ```

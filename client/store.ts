@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { useSyncExternalStore } from "react";
+import type { ProjectChoice } from "./workspace-target";
 
 /**
  * The dialog is opened by an action `run`, which cannot render. A mounted host component
@@ -8,14 +9,14 @@ import { useSyncExternalStore } from "react";
 export interface ModalState {
   open: boolean;
   /** Project id to preselect, e.g. from "New workspace in this project". */
-  projectId: string | null;
+  projectId: ProjectChoice;
   /** Project display name to preselect when only that is known (Paseo's sidebar project rows). */
   projectName: string | null;
   /** Bumps on every open so the form resets to fresh defaults. */
   session: number;
 }
 
-let state: ModalState = { open: false, projectId: null, projectName: null, session: 0 };
+let state: ModalState = { open: false, projectId: undefined, projectName: null, session: 0 };
 let client: PluginClientContext | null = null;
 const listeners = new Set<() => void>();
 
@@ -55,21 +56,21 @@ function openRoute(url: string): boolean {
   return true;
 }
 
-const openPaseoNewWorkspacePage = (projectId: string | null) =>
-  openRoute(projectId ? `/new?projectId=${encodeURIComponent(projectId)}` : "/new");
+const openPaseoNewWorkspacePage = (projectId: ProjectChoice) =>
+  openRoute(projectId === null ? "/new?noProject=1" : projectId ? `/new?projectId=${encodeURIComponent(projectId)}` : "/new");
 
 /** The host's agent profiles in Paseo's settings, where its own model picker links to as well. */
 export const openProfileSettings = (serverId: string) =>
   openRoute(`/settings/hosts/${encodeURIComponent(serverId)}/agent-profiles`);
 
 /** Opens the floating dialog, or the full-screen form when no host is mounted to draw it. */
-export function openNewWorkspace(projectId: string | null = null, projectName: string | null = null) {
+export function openNewWorkspace(projectId?: ProjectChoice, projectName: string | null = null) {
   if (!takeOver && openPaseoNewWorkspacePage(projectId)) return;
   if (hostList.length > 0) {
     set({ open: true, projectId, projectName, session: state.session + 1 });
     return;
   }
-  client?.openScreen({ screenId: "new", params: projectId ? { projectId } : {} });
+  client?.openScreen({ screenId: "new", params: projectId === null ? { noProject: "1" } : projectId ? { projectId } : {} });
 }
 
 export function closeNewWorkspace() {

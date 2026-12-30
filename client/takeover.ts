@@ -47,6 +47,8 @@ const isWeb = () => Platform.OS === "web" && typeof window !== "undefined";
 const GLOBAL_BUTTON = '[data-testid="sidebar-global-new-workspace"]';
 const PROJECT_ROW_PREFIX = "sidebar-project-new-workspace-row-";
 const PROJECT_ROW = `[data-testid^="${PROJECT_ROW_PREFIX}"]`;
+const NO_PROJECT_BUTTON = "sidebar-no-project-new-workspace";
+const CREATE_BUTTONS = `${GLOBAL_BUTTON}, ${PROJECT_ROW}, [data-testid="${NO_PROJECT_BUTTON}"]`;
 
 function asElement(target: unknown): DomElement | null {
   return target && typeof (target as DomElement).closest === "function" ? (target as DomElement) : null;
@@ -56,20 +58,20 @@ function asElement(target: unknown): DomElement | null {
 function interceptClick(event: DomEvent) {
   if (!hasHost()) return;
   const target = asElement(event.target);
-  const hit = target?.closest(`${GLOBAL_BUTTON}, ${PROJECT_ROW}`);
+  const hit = target?.closest(CREATE_BUTTONS);
   if (!hit) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   const testId = hit.getAttribute("data-testid") ?? "";
   if (!testId.startsWith(PROJECT_ROW_PREFIX)) {
-    openNewWorkspace();
+    openNewWorkspace(testId === NO_PROJECT_BUTTON ? null : undefined);
     return;
   }
   // The row is keyed by Paseo's view key: `["<server>","<projectId>"]` for a single-host project,
   // or a cross-host key like `remote:github.com/owner/repo` that plugins cannot resolve. The
   // project group around the row is labelled with the project's display name; use that then.
   const viewKey = testId.slice(PROJECT_ROW_PREFIX.length);
-  let projectId: string | null = null;
+  let projectId: string | undefined;
   try {
     const parsed = JSON.parse(viewKey);
     if (Array.isArray(parsed) && typeof parsed[1] === "string") projectId = parsed[1];
@@ -83,7 +85,7 @@ function interceptClick(event: DomEvent) {
 // Press handlers may also fire from pointer events; swallow those on the same targets.
 function interceptPointer(event: DomEvent) {
   if (!hasHost()) return;
-  if (asElement(event.target)?.closest(`${GLOBAL_BUTTON}, ${PROJECT_ROW}`)) event.stopImmediatePropagation();
+  if (asElement(event.target)?.closest(CREATE_BUTTONS)) event.stopImmediatePropagation();
 }
 
 const POINTER_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup"];
@@ -102,7 +104,7 @@ function patchHistory() {
     const params = new URLSearchParams(location.search);
     // A draft id resumes a specific draft on Paseo's page; leave that flow alone.
     if (params.get("draftId")) return;
-    const projectId = params.get("projectId");
+    const projectId = params.get("noProject") === "1" ? null : params.get("projectId") ?? undefined;
     window.setTimeout(() => {
       history.back();
       openNewWorkspace(projectId);
